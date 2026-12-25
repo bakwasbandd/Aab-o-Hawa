@@ -87,6 +87,35 @@ features:
 backfill:
   batch_days: 183
 
+training:
+  # Validation is the newest part of the data. Six months include monsoon, autumn and
+  # winter, which matters because the errors differ a lot by season.
+  validation_days: 180
+  gap_hours: 24
+  # The settings below were chosen on earlier data, never on the validation window.
+  ridge:
+    alphas: [100, 1000, 5000, 20000]
+    logistic_alphas: [100, 1000, 10000]
+  random_forest:
+    n_estimators: 200
+    min_samples_leaf: 15
+    max_features: 0.25
+    max_samples: 0.5
+  sarimax:
+    order: [2, 0, 0]
+    seasonal_order: [0, 1, 1, 24]
+    fit_days: 90
+    max_iterations: 40
+  lstm:
+    sequence_hours: 48
+    hidden_size: 64
+    dropout: 0.3
+    learning_rate: 0.001
+    weight_decay: 0.01
+    batch_size: 256
+    max_epochs: 30
+    patience: 5
+
 hopsworks:
   host: eu-west.cloud.hopsworks.ai
 

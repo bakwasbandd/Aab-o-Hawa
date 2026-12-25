@@ -3,8 +3,8 @@
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
-Status: the hourly feature pipeline, the historical backfill and the data analysis are done. The
-models, agents and dashboard are not built yet.
+Status: the hourly feature pipeline, the historical backfill, the data analysis and the training
+pipeline are done. The agents and dashboard are not built yet.
 
 ## Setup
 
@@ -62,6 +62,20 @@ jupyter execute --inplace notebooks/eda.ipynb
 It keeps a local copy of the tables in `data/`, which Git ignores. Delete that folder to fetch the
 newest rows from Hopsworks.
 
+## Train the models
+
+```powershell
+python pipelines/train.py --dry-run
+python pipelines/train.py --report reports/model_comparison.md
+```
+
+This trains SARIMAX, Ridge, Random Forest and an LSTM, and compares them with the "same as yesterday"
+baseline on the newest six months. The first command changes nothing in Hopsworks. The second registers
+each model that beats the one in use. It takes about 10 minutes.
+
+Scores: [reports/model_comparison.md](reports/model_comparison.md). Method:
+[reports/training.md](reports/training.md).
+
 ## Automation
 
 `.github/workflows/hourly.yml` runs the feature pipeline at 17 minutes past every hour. It can
@@ -94,7 +108,7 @@ ruff check .
 | `.github/workflows/` | Scheduled runs |
 | `notebooks/` | Data analysis |
 | `tests/` | Tests, with external APIs mocked |
-| `reports/` | Data availability, feature pipeline, issues log |
+| `reports/` | Data availability, feature pipeline, training, model comparison, issues log |
 
 ## Data sources
 

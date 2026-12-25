@@ -36,6 +36,14 @@ FEATURE_GROUPS = {
         "primary_key": ["run_id", "component"],
         "description": "Failures in the pipelines and agents.",
     },
+    "model_metrics": {
+        "primary_key": ["run_id", "metric", "model"],
+        "description": "Validation scores of every model in every training run.",
+    },
+    "explanations": {
+        "primary_key": ["run_id", "metric", "kind", "target_unix_time", "importance_rank"],
+        "description": "SHAP values: overall importance, and reasons for the newest forecasts.",
+    },
 }
 
 
@@ -59,14 +67,18 @@ def from_table(table: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_index()
 
 
+def connect():
+    """Sign in and return the Hopsworks project."""
+    return hopsworks.login(
+        host=load_config()["hopsworks"]["host"],
+        project=require_secret("HOPSWORKS_PROJECT"),
+        api_key_value=require_secret("HOPSWORKS_API_KEY"),
+    )
+
+
 class FeatureStore:
-    def __init__(self):
-        project = hopsworks.login(
-            host=load_config()["hopsworks"]["host"],
-            project=require_secret("HOPSWORKS_PROJECT"),
-            api_key_value=require_secret("HOPSWORKS_API_KEY"),
-        )
-        self._store = project.get_feature_store()
+    def __init__(self, project=None):
+        self._store = (project or connect()).get_feature_store()
         self._city = load_config()["city"]["name"]
 
     def _group(self, name: str):
@@ -132,6 +144,12 @@ class FeatureStore:
             table.insert(1, "event_time", pd.Timestamp.now("UTC").floor("s"))
             tables["failures"] = table
 
+        self.write(tables)
+        for name in ("raw_observations", "features_hourly"):
+            self._check_stored(name, observations.index)
+
+    def write(self, tables: dict[str, pd.DataFrame]) -> None:
+        """Upsert rows into several feature groups, and wait until they are merged."""
         # Send all rows first, then merge them into the tables with one job per table.
         # The jobs of different tables run at the same time.
         for name, table in tables.items():
@@ -139,8 +157,6 @@ class FeatureStore:
         runs = {name: self._start_merge(name) for name in tables}
         for name, run in runs.items():
             self._finish_merge(name, run)
-        for name in ("raw_observations", "features_hourly"):
-            self._check_stored(name, observations.index)
         for name, table in tables.items():
             log.info("%s: %d rows written", name, len(table))
 
