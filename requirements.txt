@@ -1,4 +1,6 @@
 # Runtime dependencies. Later phases add theirs here.
+# PyTorch without GPU support, which is much smaller.
+--extra-index-url https://download.pytorch.org/whl/cpu
 -e .
 # Must match the minor version of the Hopsworks server (5.2).
 hopsworks[python]==5.2.5
@@ -7,4 +9,8 @@ pandas==2.3.3
 python-dotenv==1.2.4
 PyYAML==6.0.5
 requests==2.34.2
+scikit-learn==1.10.0
+shap==0.54.1
+statsmodels==0.15.0
+torch==2.16.0
 tzdata==2026.6
