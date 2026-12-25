@@ -3,8 +3,8 @@
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
-Status: the hourly feature pipeline works. The backfill, models, agents and dashboard are not
-built yet.
+Status: the hourly feature pipeline and the historical backfill work. The models, agents and
+dashboard are not built yet.
 
 ## Setup
 
@@ -38,6 +38,17 @@ python pipelines/feature_pipeline.py
 
 The first command fetches and builds everything without storing it. The second also writes to
 Hopsworks. See [reports/feature_pipeline.md](reports/feature_pipeline.md) for how it works.
+
+## Load past dates
+
+```powershell
+python pipelines/backfill.py --dry-run
+python pipelines/backfill.py --start 2024-12-24 --end 2026-12-24
+```
+
+Without dates it loads the last 24 months. Batches that are already stored are skipped, so if it
+stops, run the same command again. The **Backfill** workflow does the same from the **Actions**
+tab, and is safer than a local run because it never overlaps with the hourly run.
 
 ## Automation
 

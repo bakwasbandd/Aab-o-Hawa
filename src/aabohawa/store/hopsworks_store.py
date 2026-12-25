@@ -2,6 +2,7 @@
 
 import logging
 import os
+import time
 from dataclasses import asdict
 
 import pandas as pd
@@ -19,6 +20,7 @@ log = logging.getLogger(__name__)
 
 VERSION = 1
 JOB_TIMEOUT_SECONDS = 900
+JOB_POLL_SECONDS = 10
 HOURLY_KEY = ["city", "unix_time"]
 FEATURE_GROUPS = {
     "raw_observations": {
@@ -78,13 +80,38 @@ class FeatureStore:
             **FEATURE_GROUPS[name],
         )
 
-    def read_hours(self, name: str, start: pd.Timestamp) -> pd.DataFrame:
-        """Read the rows of an hourly group from a start time on."""
+    def read_hours(
+        self, name: str, start: pd.Timestamp, end: pd.Timestamp | None = None
+    ) -> pd.DataFrame:
+        """Read the rows of an hourly group from a start time, up to an optional end time."""
         group = self._group(name)
         if group.id is None:  # not created yet
             return pd.DataFrame(index=pd.DatetimeIndex([], tz="UTC"))
-        table = group.filter(group.unix_time >= int(start.timestamp())).read()
+        condition = group.unix_time >= int(start.timestamp())
+        if end is not None:
+            condition = condition & (group.unix_time <= int(end.timestamp()))
+        table = group.filter(condition).read()
         return from_table(table[table["city"] == self._city])
+
+    def _hours_in(self, name: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
+        """Return which hours an hourly group has between two times."""
+        group = self._group(name)
+        if group.id is None:
+            return pd.DatetimeIndex([], tz="UTC")
+        table = (
+            group.select(["city", "unix_time"])
+            .filter(group.unix_time >= int(start.timestamp()))
+            .filter(group.unix_time <= int(end.timestamp()))
+            .read()
+        )
+        seconds = table.loc[table["city"] == self._city, "unix_time"].to_numpy()
+        return pd.DatetimeIndex(pd.to_datetime(seconds, unit="s", utc=True))
+
+    def stored_hours(self, start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
+        """Return the hours between two times that are in both hourly groups."""
+        return self._hours_in("raw_observations", start, end).intersection(
+            self._hours_in("features_hourly", start, end)
+        )
 
     def save(
         self,
@@ -104,12 +131,35 @@ class FeatureStore:
             table.insert(1, "event_time", pd.Timestamp.now("UTC").floor("s"))
             tables["failures"] = table
 
-        # insert() sends the rows, then starts a job that merges them into the table.
-        # Start every job before waiting, so that they run at the same time.
-        jobs = {}
+        # Send all rows first, then merge them into the tables with one job per table.
+        # The jobs of different tables run at the same time.
         for name, table in tables.items():
-            jobs[name], _ = self._group(name).insert(table, write_options={"wait_for_job": False})
-        for name, job in jobs.items():
-            execution = max(job.get_executions(), key=lambda item: item.id)
-            execution.await_termination(timeout=JOB_TIMEOUT_SECONDS)  # raises if the job fails
-            log.info("%s: %d rows written", name, len(tables[name]))
+            self._group(name).insert(table, write_options={"start_offline_materialization": False})
+        runs = {name: self._start_merge(name) for name in tables}
+        for run in runs.values():
+            run.await_termination(timeout=JOB_TIMEOUT_SECONDS)  # raises if the job fails
+        for name in ("raw_observations", "features_hourly"):
+            self._check_stored(name, observations.index)
+        for name, table in tables.items():
+            log.info("%s: %d rows written", name, len(table))
+
+    def _start_merge(self, name: str):
+        """Start the job that merges sent rows into a table, and return that exact run.
+
+        A table can only have one such job at a time. If one is already running, it may have
+        started before our rows arrived, so wait for it to end and then start another.
+        """
+        job = self._group(name).materialization_job
+        deadline = time.monotonic() + JOB_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            run = job.run(args=job.config.get("defaultArgs"), await_termination=False)
+            if run is not None:
+                return run
+            time.sleep(JOB_POLL_SECONDS)
+        raise RuntimeError(f"The previous write to {name} did not finish in time")
+
+    def _check_stored(self, name: str, hours: pd.DatetimeIndex) -> None:
+        """Read the hours back. A job can succeed without having merged every row."""
+        missing = hours.difference(self._hours_in(name, hours[0], hours[-1]))
+        if len(missing):
+            raise RuntimeError(f"{name}: {len(missing)} of {len(hours)} hours were not stored")

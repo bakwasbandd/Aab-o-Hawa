@@ -1,0 +1,55 @@
+name: Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First day, UTC (YYYY-MM-DD). Empty: 24 months ago"
+        required: false
+      end:
+        description: "Last day, UTC (YYYY-MM-DD). Empty: yesterday"
+        required: false
+      force:
+        description: "Also rewrite batches that are already stored"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Shared with the hourly run, so that writes never overlap.
+concurrency:
+  group: feature-store-writes
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Load past dates
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the backfill
+        # Inputs are passed as environment variables, never pasted into the script.
+        run: |
+          args=()
+          if [ -n "$START" ]; then args+=(--start "$START"); fi
+          if [ -n "$END" ]; then args+=(--end "$END"); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          python pipelines/backfill.py "${args[@]}"
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          FORCE: ${{ inputs.force }}
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}

@@ -83,6 +83,9 @@ features:
   # Every run rewrites this many recent hours, which fills any missed runs.
   refresh_hours: 48
 
+backfill:
+  batch_days: 92
+
 hopsworks:
   host: eu-west.cloud.hopsworks.ai
 

@@ -1,6 +1,7 @@
 # Feature pipeline
 
-`pipelines/feature_pipeline.py` runs every hour. The backfill will use the same functions.
+`pipelines/feature_pipeline.py` runs every hour. `pipelines/backfill.py` loads past dates with the
+same functions.
 
 1. **Collect** the sources in parallel. A source that fails is logged and skipped.
 2. **Fuse** them into one row per hour (UTC), keeping every source value in its own column.
@@ -66,6 +67,30 @@ Imputed values exist only in `features_hourly`. Forecast targets and scores must
   mean, minimum, maximum and standard deviation over 3, 6, 12 and 24 hours. Precipitation also
   has sums.
 - Current values of dew point, pressure, cloud cover and six pollutants.
+
+## Backfill
+
+- Past weather comes from Open-Meteo's Historical Forecast endpoint. Over the 60 days to
+  2026-12-25, every value of all nine weather variables was identical to the live endpoint's.
+- Past pollutants come from the same Open-Meteo endpoint as live ones.
+- OpenWeather and AQICN are not used: OpenWeather's older history was failing, and AQICN has none.
+  Their columns are null for past dates.
+- Dates are loaded in batches of 92 days. Each batch also fetches the 10 days before it, so its
+  first features are the same as in one continuous run. A test checks this.
+- A batch is stored only if every source answered. Stored batches are skipped on the next run.
+
+## Targets
+
+The target for hour t is the value observed at t + 24 hours, for AQI, temperature, precipitation,
+rain (0.1 mm or more), humidity, UV index, wind speed, wind u and wind v.
+
+- The shift uses timestamps, so a missing row cannot misalign it.
+- Targets come from `raw_observations`, so an imputed value is never a target. Where the
+  observation is missing, the target is null.
+- They are calculated when the data is read (`features/targets.py`) and not stored a second time.
+  Stored targets would have to be updated a day later, and could go stale.
+- The newest 24 hours have no target. They are used for forecasting only, and predicting on them
+  gives the next 24 hours.
 
 ## Storage
 
