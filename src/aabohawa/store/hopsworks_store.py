@@ -13,6 +13,7 @@ from aabohawa.config import load_config, require_secret
 os.environ.setdefault("ENABLE_HOPSWORKS_USAGE", "false")
 
 import hopsworks  # noqa: E402
+from hopsworks.client.exceptions import JobExecutionException  # noqa: E402
 
 from aabohawa.feature_pipeline import Failure  # noqa: E402
 
@@ -136,8 +137,8 @@ class FeatureStore:
         for name, table in tables.items():
             self._group(name).insert(table, write_options={"start_offline_materialization": False})
         runs = {name: self._start_merge(name) for name in tables}
-        for run in runs.values():
-            run.await_termination(timeout=JOB_TIMEOUT_SECONDS)  # raises if the job fails
+        for name, run in runs.items():
+            self._finish_merge(name, run)
         for name in ("raw_observations", "features_hourly"):
             self._check_stored(name, observations.index)
         for name, table in tables.items():
@@ -157,6 +158,18 @@ class FeatureStore:
                 return run
             time.sleep(JOB_POLL_SECONDS)
         raise RuntimeError(f"The previous write to {name} did not finish in time")
+
+    def _finish_merge(self, name: str, run) -> None:
+        """Wait for a merge job. If it fails, start it once more.
+
+        Hudi compacts its internal index after every 10 commits, and with the current server
+        version the job that does this fails. The rows stay queued and the next job stores them.
+        """
+        try:
+            run.await_termination(timeout=JOB_TIMEOUT_SECONDS)
+        except JobExecutionException:
+            log.warning("%s: the write job failed. Starting it again", name)
+            self._start_merge(name).await_termination(timeout=JOB_TIMEOUT_SECONDS)
 
     def _check_stored(self, name: str, hours: pd.DatetimeIndex) -> None:
         """Read the hours back. A job can succeed without having merged every row."""
