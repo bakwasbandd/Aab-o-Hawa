@@ -1,0 +1,10 @@
+# Runtime dependencies. Later phases add theirs here.
+-e .
+# Must match the minor version of the Hopsworks server (5.2).
+hopsworks[python]==5.2.5
+numpy==2.4.6
+pandas==2.3.3
+python-dotenv==1.2.4
+PyYAML==6.0.5
+requests==2.34.2
+tzdata==2026.6

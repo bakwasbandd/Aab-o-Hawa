@@ -1,1 +1,78 @@
 # Aab-o-Hawa
+
+Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
+Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
+
+Status: the hourly feature pipeline works. The backfill, models, agents and dashboard are not
+built yet.
+
+## Setup
+
+Python 3.12 is required. On Windows:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+Copy-Item .env.example .env
+```
+
+Fill in `.env`. It is ignored by Git.
+
+## Check the APIs
+
+```powershell
+python pipelines/smoke_test.py --output reports/data_availability.md
+```
+
+This calls each service and reports which variables exist and for which dates. A missing key
+is reported as `SKIP`, and the command exits with status 1 until every required check passes.
+The latest results are in [reports/data_availability.md](reports/data_availability.md).
+
+## Run the feature pipeline
+
+```powershell
+python pipelines/feature_pipeline.py --dry-run
+python pipelines/feature_pipeline.py
+```
+
+The first command fetches and builds everything without storing it. The second also writes to
+Hopsworks. See [reports/feature_pipeline.md](reports/feature_pipeline.md) for how it works.
+
+## Automation
+
+`.github/workflows/hourly.yml` runs the feature pipeline at 17 minutes past every hour. It can
+also be started from the repository's **Actions** tab. It needs these repository secrets, under
+**Settings > Secrets and variables > Actions**:
+
+`OPENWEATHER_API_KEY`, `AQICN_TOKEN`, `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT`
+
+Scheduled runs can be late or skipped. Each run rewrites the last 48 hours, so the next one
+fills the gap, except for the readings that are only available live (AQICN and OpenWeather
+weather).
+
+GitHub turns off schedules in a public repository after 60 days without activity. To turn this
+one back on, open **Actions**, choose **Hourly**, and enable the workflow.
+
+## Tests
+
+```powershell
+pytest
+ruff check .
+```
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `config/config.yaml` | City, data sources, model names |
+| `src/aabohawa/` | Shared package |
+| `pipelines/` | Runnable scripts |
+| `.github/workflows/` | Scheduled runs |
+| `tests/` | Tests, with external APIs mocked |
+| `reports/` | Data availability, feature pipeline, issues log |
+
+## Data sources
+
+[Open-Meteo](https://open-meteo.com/) (CC BY 4.0), [OpenWeather](https://openweathermap.org/)
+and the [World Air Quality Index Project](https://aqicn.org/).

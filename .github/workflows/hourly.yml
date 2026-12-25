@@ -1,0 +1,41 @@
+name: Hourly
+
+on:
+  schedule:
+    # Not at minute 0, when GitHub delays or drops scheduled runs most.
+    # A missed hour is filled by the next run.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every workflow that writes to the Feature Store uses this group, so writes never overlap.
+concurrency:
+  group: feature-store-writes
+  cancel-in-progress: false
+
+jobs:
+  features:
+    name: Ingest data and build features
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run the feature pipeline
+        run: python pipelines/feature_pipeline.py
+        env:
+          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+          AQICN_TOKEN: ${{ secrets.AQICN_TOKEN }}
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}

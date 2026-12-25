@@ -1,0 +1,97 @@
+# The single place for city and service settings. Secrets go in .env.
+
+city:
+  name: Karachi
+  country: Pakistan
+  latitude: 24.86
+  longitude: 67.01
+  timezone: Asia/Karachi
+
+aqicn:
+  base_url: https://api.waqi.info
+  # Feed to read: "@<station id>" or "geo:<lat>;<lon>".
+  # University of Karachi (Gaia network): PM2.5 and PM10 only. The US Consulate
+  # station (@11790) last reported in March 2025.
+  station: "@-401143"
+  # Reject a reading from a station further away or older than this.
+  max_distance_km: 50
+  max_age_hours: 6
+
+openweather:
+  base_url: https://api.openweathermap.org
+
+open_meteo:
+  forecast_url: https://api.open-meteo.com/v1/forecast
+  # Archived runs of the same models as the live forecast. Unlike archive_url,
+  # this endpoint includes UV.
+  historical_forecast_url: https://historical-forecast-api.open-meteo.com/v1/forecast
+  archive_url: https://archive-api.open-meteo.com/v1/archive
+  air_quality_url: https://air-quality-api.open-meteo.com/v1/air-quality
+  # API variable: our metric name. Stored as <metric>_openmeteo.
+  weather_variables:
+    temperature_2m: temperature
+    relative_humidity_2m: humidity
+    dew_point_2m: dew_point
+    precipitation: precipitation
+    wind_speed_10m: wind_speed
+    wind_direction_10m: wind_direction
+    pressure_msl: pressure
+    cloud_cover: cloud_cover
+    uv_index: uv_index
+  # Comes from the CAMS model, so it is stored as <metric>_cams.
+  air_quality_variables:
+    pm2_5: pm2_5
+    pm10: pm10
+    ozone: o3
+    nitrogen_dioxide: no2
+    sulphur_dioxide: so2
+    carbon_monoxide: co
+    uv_index: uv_index
+    us_aqi: us_aqi
+
+# Sources for each canonical column, best first. The same first choice serves
+# both the backfill and live data, so models see consistent inputs.
+source_priority:
+  temperature: [openmeteo, openweather]
+  humidity: [openmeteo, openweather]
+  dew_point: [openmeteo]
+  precipitation: [openmeteo, openweather]
+  wind_speed: [openmeteo, openweather]
+  wind_direction: [openmeteo, openweather]
+  pressure: [openmeteo, openweather]
+  cloud_cover: [openmeteo, openweather]
+  uv_index: [openmeteo, cams]
+  pm2_5: [cams, openweather]
+  pm10: [cams, openweather]
+  o3: [cams, openweather]
+  no2: [cams, openweather]
+  so2: [cams, openweather]
+  co: [cams, openweather]
+  # Calculated from each source's own pollutant concentrations. The AQICN value
+  # is kept for comparison only: it covers one sensor and two pollutants.
+  aqi: [cams, openweather]
+
+imputation:
+  forward_fill_hours: 3
+  same_hour_days: 7
+  same_hour_min_days: 3
+
+features:
+  # History needed before the first hour that is written: 24 h to average the
+  # AQI, 7 days for same-hour imputation, and 48 h for the longest lag.
+  context_hours: 240
+  # Every run rewrites this many recent hours, which fills any missed runs.
+  refresh_hours: 48
+
+hopsworks:
+  host: eu-west.cloud.hopsworks.ai
+
+groq:
+  base_url: https://api.groq.com/openai/v1
+  primary_model: openai/gpt-oss-120b
+  fallback_model: openai/gpt-oss-20b
+
+http:
+  timeout_seconds: 20
+  max_attempts: 3
+  backoff_seconds: 1
