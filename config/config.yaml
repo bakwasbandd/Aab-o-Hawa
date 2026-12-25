@@ -60,7 +60,8 @@ source_priority:
   wind_direction: [openmeteo, openweather]
   pressure: [openmeteo, openweather]
   cloud_cover: [openmeteo, openweather]
-  uv_index: [openmeteo, cams]
+  # The Open-Meteo weather value peaks too low for Karachi (7.85 in two years).
+  uv_index: [cams, openmeteo]
   pm2_5: [cams, openweather]
   pm10: [cams, openweather]
   o3: [cams, openweather]
@@ -84,7 +85,7 @@ features:
   refresh_hours: 48
 
 backfill:
-  batch_days: 92
+  batch_days: 183
 
 hopsworks:
   host: eu-west.cloud.hopsworks.ai

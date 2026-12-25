@@ -3,8 +3,8 @@
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
-Status: the hourly feature pipeline and the historical backfill work. The models, agents and
-dashboard are not built yet.
+Status: the hourly feature pipeline, the historical backfill and the data analysis are done. The
+models, agents and dashboard are not built yet.
 
 ## Setup
 
@@ -50,6 +50,18 @@ Without dates it loads the last 24 months. Batches that are already stored are s
 stops, run the same command again. The **Backfill** workflow does the same from the **Actions**
 tab, and is safer than a local run because it never overlaps with the hourly run.
 
+## Explore the data
+
+[notebooks/eda.ipynb](notebooks/eda.ipynb) analyses two years of data for every metric, with
+findings for modelling. GitHub shows it with its charts. To run it again:
+
+```powershell
+jupyter execute --inplace notebooks/eda.ipynb
+```
+
+It keeps a local copy of the tables in `data/`, which Git ignores. Delete that folder to fetch the
+newest rows from Hopsworks.
+
 ## Automation
 
 `.github/workflows/hourly.yml` runs the feature pipeline at 17 minutes past every hour. It can
@@ -80,6 +92,7 @@ ruff check .
 | `src/aabohawa/` | Shared package |
 | `pipelines/` | Runnable scripts |
 | `.github/workflows/` | Scheduled runs |
+| `notebooks/` | Data analysis |
 | `tests/` | Tests, with external APIs mocked |
 | `reports/` | Data availability, feature pipeline, issues log |
 

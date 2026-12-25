@@ -14,13 +14,15 @@ same functions.
 | Metric | First | Second |
 |---|---|---|
 | Temperature, humidity, precipitation, wind, pressure, cloud cover | Open-Meteo | OpenWeather |
-| UV index | Open-Meteo weather | Open-Meteo air quality (CAMS) |
+| UV index | Open-Meteo air quality (CAMS) | Open-Meteo weather |
 | Pollutants and AQI | Open-Meteo air quality (CAMS) | OpenWeather |
 
 - Open-Meteo is first because it has the same variables for past and live dates, so models
   are trained and used on consistent inputs.
 - Open-Meteo values come from weather and air-quality models for the city's grid cell. They
   are not station measurements.
+- For UV, CAMS is first because the weather value peaks too low for Karachi: 7.85 in two years,
+  against 11.8 for CAMS. See the UV section of the data analysis.
 - Wind speed and direction always come from the same source within an hour.
 - OpenWeather weather and AQICN give only the current reading. It is placed on the nearest
   complete hour, and later runs keep it.
@@ -75,7 +77,7 @@ Imputed values exist only in `features_hourly`. Forecast targets and scores must
 - Past pollutants come from the same Open-Meteo endpoint as live ones.
 - OpenWeather and AQICN are not used: OpenWeather's older history was failing, and AQICN has none.
   Their columns are null for past dates.
-- Dates are loaded in batches of 92 days. Each batch also fetches the 10 days before it, so its
+- Dates are loaded in batches of 183 days. Each batch also fetches the 10 days before it, so its
   first features are the same as in one continuous run. A test checks this.
 - A batch is stored only if every source answered. Stored batches are skipped on the next run.
 

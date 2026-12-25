@@ -110,15 +110,11 @@ def trailing_mean(series: pd.Series, hours: int) -> pd.Series:
     return series.rolling(hours, min_periods=int(hours * MIN_COMPLETENESS)).mean()
 
 
-def us_aqi(concentrations: pd.DataFrame) -> pd.Series:
-    """Return the hourly AQI. Input: a gap-free hourly index and µg/m³ columns.
-
-    Null unless both PM2.5 and PM10 are available, because they usually set the AQI and
-    leaving them out would make the air look cleaner than it is.
-    """
+def sub_indices(concentrations: pd.DataFrame) -> pd.DataFrame:
+    """Return the index of each pollutant. Input: a gap-free hourly index and µg/m³ columns."""
     o3 = concentrations["o3"] * PPB_PER_UGM3["o3"] / 1000
     so2 = concentrations["so2"] * PPB_PER_UGM3["so2"]
-    parts = pd.DataFrame(
+    return pd.DataFrame(
         {
             "pm2_5": sub_index(trailing_mean(concentrations["pm2_5"], 24), "pm2_5_24h"),
             "pm10": sub_index(trailing_mean(concentrations["pm10"], 24), "pm10_24h"),
@@ -130,4 +126,13 @@ def us_aqi(concentrations: pd.DataFrame) -> pd.Series:
             "no2": sub_index(concentrations["no2"] * PPB_PER_UGM3["no2"], "no2_1h"),
         }
     )
+
+
+def us_aqi(concentrations: pd.DataFrame) -> pd.Series:
+    """Return the hourly AQI: the highest of the pollutant indices.
+
+    Null unless both PM2.5 and PM10 are available, because they usually set the AQI and
+    leaving them out would make the air look cleaner than it is.
+    """
+    parts = sub_indices(concentrations)
     return parts.max(axis=1).where(parts[["pm2_5", "pm10"]].notna().all(axis=1))
