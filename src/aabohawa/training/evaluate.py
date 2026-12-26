@@ -33,6 +33,28 @@ def angular_error(actual: pd.Series, predicted: pd.Series) -> pd.Series:
     return difference.where(difference <= 180, 360 - difference)
 
 
+def absolute_errors(metric: str, predicted: pd.DataFrame, actual: pd.DataFrame) -> pd.Series:
+    """The error of each hour. Both frames have the columns in SERVED_METRICS[metric]."""
+    if metric == "wind_direction":
+        return angular_error(
+            direction_from_components(actual["wind_u"], actual["wind_v"]),
+            direction_from_components(predicted["wind_u"], predicted["wind_v"]),
+        )
+    name = SERVED_METRICS[metric][0]
+    return (predicted[name] - actual[name]).abs()
+
+
+def usual_error(metric: str, predicted: pd.DataFrame, targets: pd.DataFrame) -> dict[str, float]:
+    """The mean error on validation data, and how large a 72-hour mean normally gets.
+
+    The Drift Agent compares recent forecasts with these.
+    """
+    actual = targets.loc[predicted.index].rename(columns=lambda name: name.removeprefix("target_"))
+    errors = absolute_errors(metric, predicted, actual)
+    recent = errors.rolling(72, min_periods=48).mean()
+    return {"mae": float(errors.mean()), "limit": float(recent.quantile(0.99))}
+
+
 def score_together(
     metric: str, predictions: dict[str, pd.DataFrame], targets: pd.DataFrame
 ) -> dict[str, dict]:

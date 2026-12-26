@@ -17,10 +17,11 @@ on:
 permissions:
   contents: read
 
-# Shared with the hourly run, so that writes never overlap.
+# Shared with the hourly run, so that writes never overlap and no run is dropped.
 concurrency:
   group: feature-store-writes
   cancel-in-progress: false
+  queue: max
 
 jobs:
   backfill:
@@ -29,6 +30,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:

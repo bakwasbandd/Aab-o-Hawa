@@ -116,6 +116,63 @@ training:
     max_epochs: 30
     patience: 5
 
+alerts:
+  # Hazard hours this close together belong to one alert.
+  merge_gap_hours: 2
+  # The LLM never decides whether there is a hazard. Only these rules do.
+  # Sources: AirNow (AQI), US National Weather Service (heat index, Beaufort scale),
+  # WHO (UV), American Meteorological Society (heavy rain). See reports/agents.md.
+  rules:
+    - {hazard: poor_air, metric: aqi, value: aqi, above: 100, severity: advisory}
+    - {hazard: poor_air, metric: aqi, value: aqi, above: 150, severity: warning}
+    - {hazard: poor_air, metric: aqi, value: aqi, above: 200, severity: severe}
+    - {hazard: heat, metric: temperature, value: temperature, at_least: 38, severity: advisory}
+    - {hazard: heat, metric: temperature, value: temperature, at_least: 42, severity: warning}
+    - {hazard: cold, metric: temperature, value: temperature, at_most: 10, severity: advisory}
+    # 70% was the first idea, but it found 5 of 72 rainy days on validation data. 50% found
+    # 21, with 2 false alarms.
+    - {hazard: rain, metric: precipitation, value: rain_probability, at_least: 50, severity: advisory}
+    - {hazard: rain, metric: precipitation, value: precipitation, at_least: 7.6, severity: warning}
+    # Replaces "80% humidity with 32 °C", which never happened in two years of data.
+    - {hazard: humid_heat, metric: humidity, value: heat_index, at_least: 39.4, severity: advisory}
+    - {hazard: humid_heat, metric: humidity, value: heat_index, at_least: 41, severity: warning}
+    - {hazard: dry_air, metric: humidity, value: humidity, at_most: 15, severity: advisory}
+    - {hazard: strong_sun, metric: uv_index, value: uv_index, at_least: 6, severity: advisory}
+    - {hazard: strong_sun, metric: uv_index, value: uv_index, at_least: 8, severity: warning}
+    - {hazard: strong_sun, metric: uv_index, value: uv_index, at_least: 11, severity: severe}
+    - {hazard: strong_wind, metric: wind_speed, value: wind_kmh, at_least: 40, severity: advisory}
+    - {hazard: strong_wind, metric: wind_speed, value: wind_kmh, at_least: 60, severity: warning}
+
+report:
+  # Local hour after which the daily report is written.
+  daily_hour: 6
+
+drift:
+  data:
+    live_days: 7
+    # Compare with training days at the same time of year.
+    season_window_days: 30
+    # An input drifts when its PSI is above this and above its own normal limit: the 99th
+    # percentile of the same measure over ordinary weeks of the training data.
+    min_psi: 0.25
+    normal_quantile: 0.99
+    max_ks_p_value: 0.01
+    # One unusual input is common. This many at once ask for training.
+    retrain_inputs: 3
+  model:
+    recent_hours: 72
+    min_hours: 24
+    # A metric drifts when its recent error is above this many times its usual error, and
+    # above the 99th percentile of its 72-hour error on validation data.
+    min_ratio: 1.5
+    # Errors below these are never drift. They matter for metrics that are usually near zero.
+    min_error:
+      precipitation: 0.2
+      rain_probability: 0.2
+      uv_index: 0.5
+  min_hours_between_training: 24
+  training_workflow: training.yml
+
 hopsworks:
   host: eu-west.cloud.hopsworks.ai
 
@@ -123,6 +180,9 @@ groq:
   base_url: https://api.groq.com/openai/v1
   primary_model: openai/gpt-oss-120b
   fallback_model: openai/gpt-oss-20b
+  timeout_seconds: 30
+  temperature: 0.3
+  max_completion_tokens: 3000
 
 http:
   timeout_seconds: 20

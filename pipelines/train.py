@@ -1,8 +1,10 @@
 """Train every model, compare them with the baseline, and register the ones that are better.
 
-Usage: python pipelines/train.py [--dry-run] [--report reports/model_comparison.md]
+Usage: python pipelines/train.py [--dry-run] [--force] [--report reports/model_comparison.md]
 
 --dry-run trains and scores, but changes nothing in Hopsworks.
+--force registers the winners even if they are not better. Use it after changing what is
+stored with a model.
 """
 
 import argparse
@@ -19,7 +21,13 @@ from aabohawa.features.build import EXTRA_METRICS, MAIN_METRICS
 from aabohawa.store.hopsworks_store import FeatureStore, connect
 from aabohawa.store.model_registry import ModelRegistry
 from aabohawa.training.champion import beats_current
-from aabohawa.training.evaluate import SERVED_METRICS, compare, deciding_score, pick_best
+from aabohawa.training.evaluate import (
+    SERVED_METRICS,
+    compare,
+    deciding_score,
+    pick_best,
+    usual_error,
+)
 from aabohawa.training.models import CANDIDATES, Baseline
 from aabohawa.training.report import write_report
 from aabohawa.training.split import Split, make_split
@@ -62,6 +70,7 @@ def update_registry(
     comparison: pd.DataFrame,
     split: Split,
     run_id: str,
+    force: bool = False,
 ) -> dict:
     """Register each winner that beats the model in use. Return the models now in use."""
     scores = comparison.set_index(["metric", "model"])
@@ -90,7 +99,7 @@ def update_registry(
                 current_score,
                 replace,
             )
-        if replace:
+        if replace or force:
             row = scores.loc[(metric, winner)].dropna().astype(float).to_dict()
             metadata = {
                 **describe(split, run_id),
@@ -99,6 +108,9 @@ def update_registry(
                 "targets": new.targets,
                 "features": getattr(new, "columns", getattr(new, "INPUTS", new.targets)),
                 "scores": row,
+                "usual_error": usual_error(
+                    metric, new.predict(split.features, split.validation), split.targets
+                ),
                 "baseline_scores": scores.loc[(metric, "baseline")].dropna().to_dict(),
             }
             registry.register(metric, new, row, metadata, training_values)
@@ -123,6 +135,7 @@ def explain_all(in_use: dict, split: Split) -> pd.DataFrame:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="change nothing in Hopsworks")
+    parser.add_argument("--force", action="store_true", help="register even if not better")
     parser.add_argument("--report", help="write the comparison to this Markdown file")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -161,7 +174,9 @@ def main() -> None:
     if args.dry_run:
         log.info("dry run: nothing registered")
         return
-    in_use = update_registry(ModelRegistry(project), models, best, comparison, split, run_id)
+    in_use = update_registry(
+        ModelRegistry(project), models, best, comparison, split, run_id, args.force
+    )
     now = pd.Timestamp.now("UTC").floor("s")
     metrics = comparison.assign(
         run_id=run_id,

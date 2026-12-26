@@ -9,19 +9,25 @@ on:
 
 permissions:
   contents: read
+  # Lets the Drift Agent start the training workflow.
+  actions: write
 
 # Every workflow that writes to the Feature Store uses this group, so writes never overlap.
+# "queue: max" makes runs wait in line. Without it, a new run cancels the one that is waiting.
 concurrency:
   group: feature-store-writes
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  features:
-    name: Ingest data and build features
+  hourly:
+    name: Ingest data and run the agents
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -30,12 +36,26 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install dependencies
+        id: install
         run: pip install -r requirements.txt
 
       - name: Run the feature pipeline
+        timeout-minutes: 25
         run: python pipelines/feature_pipeline.py
         env:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
           AQICN_TOKEN: ${{ secrets.AQICN_TOKEN }}
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+
+      # Also runs when ingestion failed: the agents then use the stored data and log the problem.
+      - name: Run the agents
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 25
+        run: python pipelines/run_agents.py
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+          HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}

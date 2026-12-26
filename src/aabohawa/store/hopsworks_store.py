@@ -1,9 +1,13 @@
 """Read and write the Hopsworks Feature Store."""
 
+import atexit
 import logging
 import os
+import shutil
+import tempfile
 import time
 from dataclasses import asdict
+from itertools import batched
 
 import pandas as pd
 
@@ -13,15 +17,23 @@ from aabohawa.config import load_config, require_secret
 os.environ.setdefault("ENABLE_HOPSWORKS_USAGE", "false")
 
 import hopsworks  # noqa: E402
-from hopsworks.client.exceptions import JobExecutionException  # noqa: E402
+from hopsworks.client.exceptions import (  # noqa: E402
+    FeatureStoreException,
+    JobExecutionException,
+)
 
 from aabohawa.feature_pipeline import Failure  # noqa: E402
 
 log = logging.getLogger(__name__)
 
 VERSION = 1
-JOB_TIMEOUT_SECONDS = 900
+# A write job takes about 100 seconds.
+JOB_TIMEOUT_SECONDS = 600
 JOB_POLL_SECONDS = 10
+# With seven jobs at once, the free tier ran out of room and all of them waited forever.
+JOBS_AT_ONCE = 2
+READ_ATTEMPTS = 3
+READ_WAIT_SECONDS = 15
 HOURLY_KEY = ["city", "unix_time"]
 FEATURE_GROUPS = {
     "raw_observations": {
@@ -35,6 +47,30 @@ FEATURE_GROUPS = {
     "failures": {
         "primary_key": ["run_id", "component"],
         "description": "Failures in the pipelines and agents.",
+    },
+    "forecast_ledger": {
+        "primary_key": ["run_id", "record", "metric", "target_unix_time"],
+        "description": "Every forecast, and the state that the agents pass to their next run.",
+    },
+    "agent_decisions": {
+        "primary_key": ["run_id", "step"],
+        "description": "What each agent decided in each run, and why.",
+    },
+    "agent_calls": {
+        "primary_key": ["run_id", "step"],
+        "description": "Prompt, response, latency and status of every LLM call.",
+    },
+    "drift_log": {
+        "primary_key": ["run_id", "metric", "drift_type"],
+        "description": "Drift checks and events, with scores, thresholds and actions.",
+    },
+    "alerts": {
+        "primary_key": ["alert_id", "audience"],
+        "description": "Every alert that was issued, with one message per audience.",
+    },
+    "reports": {
+        "primary_key": ["report_id"],
+        "description": "Every weather report that was written.",
     },
     "model_metrics": {
         "primary_key": ["run_id", "metric", "model"],
@@ -67,12 +103,33 @@ def from_table(table: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_index()
 
 
+def read_table(query) -> pd.DataFrame:
+    """Read a query, and try again when the server is slow.
+
+    The client allows the server only 5 seconds to answer the first request of every read, and
+    does not repeat it. Reading changes nothing, so it is safe to try again.
+    """
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            return query.read()
+        except FeatureStoreException:
+            if attempt == READ_ATTEMPTS:
+                raise
+            log.warning("A read failed (attempt %d of %d). Trying again", attempt, READ_ATTEMPTS)
+            time.sleep(READ_WAIT_SECONDS)
+
+
 def connect():
     """Sign in and return the Hopsworks project."""
+    # The client keeps certificates in one shared folder by default, so two programs on the
+    # same computer would delete each other's. Give each its own, removed when it ends.
+    folder = tempfile.mkdtemp(prefix="hopsworks-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
     return hopsworks.login(
         host=load_config()["hopsworks"]["host"],
         project=require_secret("HOPSWORKS_PROJECT"),
         api_key_value=require_secret("HOPSWORKS_API_KEY"),
+        cert_folder=folder,
     )
 
 
@@ -103,19 +160,25 @@ class FeatureStore:
         condition = group.unix_time >= int(start.timestamp())
         if end is not None:
             condition = condition & (group.unix_time <= int(end.timestamp()))
-        table = group.filter(condition).read()
+        table = read_table(group.filter(condition))
         return from_table(table[table["city"] == self._city])
+
+    def read_since(self, name: str, column: str, start: pd.Timestamp) -> pd.DataFrame:
+        """Read the rows of any group where a Unix time column is at or after a time."""
+        group = self._group(name)
+        if group.id is None:  # not created yet
+            return pd.DataFrame()
+        return read_table(group.filter(group[column] >= int(start.timestamp())))
 
     def _hours_in(self, name: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
         """Return which hours an hourly group has between two times."""
         group = self._group(name)
         if group.id is None:
             return pd.DatetimeIndex([], tz="UTC")
-        table = (
+        table = read_table(
             group.select(["city", "unix_time"])
             .filter(group.unix_time >= int(start.timestamp()))
             .filter(group.unix_time <= int(end.timestamp()))
-            .read()
         )
         seconds = table.loc[table["city"] == self._city, "unix_time"].to_numpy()
         return pd.DatetimeIndex(pd.to_datetime(seconds, unit="s", utc=True))
@@ -151,12 +214,13 @@ class FeatureStore:
     def write(self, tables: dict[str, pd.DataFrame]) -> None:
         """Upsert rows into several feature groups, and wait until they are merged."""
         # Send all rows first, then merge them into the tables with one job per table.
-        # The jobs of different tables run at the same time.
+        # Rows that were sent stay queued on the server, even if a later step fails.
         for name, table in tables.items():
             self._group(name).insert(table, write_options={"start_offline_materialization": False})
-        runs = {name: self._start_merge(name) for name in tables}
-        for name, run in runs.items():
-            self._finish_merge(name, run)
+        for names in batched(tables, JOBS_AT_ONCE):
+            runs = {name: self._start_merge(name) for name in names}
+            for name, run in runs.items():
+                self._finish_merge(name, run)
         for name, table in tables.items():
             log.info("%s: %d rows written", name, len(table))
 
@@ -182,10 +246,23 @@ class FeatureStore:
         version the job that does this fails. The rows stay queued and the next job stores them.
         """
         try:
-            run.await_termination(timeout=JOB_TIMEOUT_SECONDS)
+            self._wait_for(name, run)
         except JobExecutionException:
             log.warning("%s: the write job failed. Starting it again", name)
-            self._start_merge(name).await_termination(timeout=JOB_TIMEOUT_SECONDS)
+            self._wait_for(name, self._start_merge(name))
+
+    def _wait_for(self, name: str, run) -> None:
+        """Wait until a merge job has succeeded. Stop it if it takes too long.
+
+        The client returns without an error when the time is up, so check the result. A job
+        that is stuck would also keep every later run from writing to this table.
+        """
+        run.await_termination(timeout=JOB_TIMEOUT_SECONDS)
+        runs = self._group(name).materialization_job.get_executions()
+        unfinished = [item for item in runs if item.id == run.id and item.success is None]
+        if unfinished:
+            unfinished[0].stop()
+            raise RuntimeError(f"{name}: the write job did not finish in time and was stopped")
 
     def _check_stored(self, name: str, hours: pd.DatetimeIndex) -> None:
         """Read the hours back. A job can succeed without having merged every row."""

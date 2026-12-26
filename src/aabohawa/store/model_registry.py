@@ -24,6 +24,7 @@ class RegisteredModel:
     model: Model
     metadata: dict
     version: int
+    training_values: pd.DataFrame
 
 
 class ModelRegistry:
@@ -45,6 +46,7 @@ class ModelRegistry:
             model=joblib.load(folder / "model.joblib"),
             metadata=json.loads((folder / "metadata.json").read_text(encoding="utf-8")),
             version=newest.version,
+            training_values=pd.read_parquet(folder / "training_values.parquet"),
         )
 
     def register(
