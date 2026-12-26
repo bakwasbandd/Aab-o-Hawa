@@ -1,0 +1,9 @@
+# For the public dashboard only. It needs neither the models nor the agents, so this list is
+# much shorter than the one in the main folder. Versions are the same as there.
+hopsworks[python]==5.2.5
+numpy==2.4.6
+pandas==2.3.3
+plotly==7.3.0
+python-dotenv==1.2.4
+PyYAML==6.0.5
+streamlit==1.69.0

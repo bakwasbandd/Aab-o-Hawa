@@ -3,8 +3,8 @@
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
-Status: the data pipelines, the data analysis, the models, the agents and the scheduled workflows are
-done. The dashboard is not built yet.
+Status: the data pipelines, the data analysis, the models, the agents, the scheduled workflows and the
+dashboard are done. The dashboard is not online yet.
 
 ## Setup
 
@@ -88,6 +88,32 @@ This makes the forecasts, alerts and weather report, and checks for drift. Run t
 so that the newest hours are there. The first command stores and sends nothing. The last one uses fixed
 templates instead of the LLM. See [reports/agents.md](reports/agents.md).
 
+## Open the dashboard
+
+```powershell
+streamlit run dashboard/app.py
+```
+
+It opens at http://localhost:8501 and only needs the two Hopsworks values in `.env`. See
+[reports/dashboard.md](reports/dashboard.md) for what each page shows.
+
+### Put the dashboard online
+
+On [Streamlit Community Cloud](https://share.streamlit.io/), which is free:
+
+1. Sign in with GitHub, choose **Create app**, and select this repository and the branch `main`.
+2. Set the main file to `dashboard/app.py`, and choose a name for the address.
+3. Under **Advanced settings**, choose Python 3.12, and add these two secrets:
+
+   ```toml
+   HOPSWORKS_API_KEY = "..."
+   HOPSWORKS_PROJECT = "..."
+   ```
+
+4. Deploy. The first start takes a few minutes.
+
+Do not add the other keys. The dashboard does not use them.
+
 ## Automation
 
 | Workflow | Runs | What it does |
@@ -133,10 +159,11 @@ ruff format --check .
 | `config/config.yaml` | City, data sources, model names |
 | `src/aabohawa/` | Shared package |
 | `pipelines/` | Runnable scripts |
+| `dashboard/` | The public Streamlit app |
 | `.github/workflows/` | Scheduled runs, and checks on every push |
 | `notebooks/` | Data analysis |
 | `tests/` | Tests, with external APIs mocked |
-| `reports/` | Data availability, feature pipeline, training, model comparison, agents, issues log |
+| `reports/` | Data availability, feature pipeline, training, model comparison, agents, dashboard, issues log |
 
 ## Data sources
 
