@@ -3,8 +3,8 @@
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
-Status: the hourly feature pipeline, the historical backfill, the data analysis and the training
-pipeline are done. The agents and dashboard are not built yet.
+Status: the data pipelines, the data analysis, the models, the agents and the scheduled workflows are
+done. The dashboard is not built yet.
 
 ## Setup
 
@@ -76,26 +76,54 @@ each model that beats the one in use. It takes about 10 minutes.
 Scores: [reports/model_comparison.md](reports/model_comparison.md). Method:
 [reports/training.md](reports/training.md).
 
+## Run the agents
+
+```powershell
+python pipelines/run_agents.py --dry-run
+python pipelines/run_agents.py
+python pipelines/run_agents.py --no-llm
+```
+
+This makes the forecasts, alerts and weather report, and checks for drift. Run the feature pipeline first,
+so that the newest hours are there. The first command stores and sends nothing. The last one uses fixed
+templates instead of the LLM. See [reports/agents.md](reports/agents.md).
+
 ## Automation
 
-`.github/workflows/hourly.yml` runs the feature pipeline at 17 minutes past every hour. It can
-also be started from the repository's **Actions** tab. It needs these repository secrets, under
-**Settings > Secrets and variables > Actions**:
+| Workflow | Runs | What it does |
+|---|---|---|
+| `hourly.yml` | 17 minutes past every hour, or by hand | Feature pipeline, then the agents |
+| `training.yml` | Every day at 02:41 UTC, by hand, or when the Drift Agent asks | Trains, compares and registers the models |
+| `backfill.yml` | By hand | Loads past dates |
+| `ci.yml` | On every push and pull request | Lint and tests. Needs no secrets |
 
-`OPENWEATHER_API_KEY`, `AQICN_TOKEN`, `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT`
+They need these repository secrets, under **Settings > Secrets and variables > Actions**:
 
-Scheduled runs can be late or skipped. Each run rewrites the last 48 hours, so the next one
-fills the gap, except for the readings that are only available live (AQICN and OpenWeather
-weather).
+| Secret | Needed by |
+|---|---|
+| `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT` | Hourly, Training, Backfill |
+| `OPENWEATHER_API_KEY`, `AQICN_TOKEN` | Hourly |
+| `GROQ_API_KEY` | Hourly. Without it, alerts and reports use fixed templates |
+| `NOTIFY_WEBHOOK_URL` (optional) | Hourly. Discord or Slack webhook for drift messages |
 
-GitHub turns off schedules in a public repository after 60 days without activity. To turn this
-one back on, open **Actions**, choose **Hourly**, and enable the workflow.
+GitHub provides the token that starts the training workflow. No secret is needed for it.
+
+Hourly, Training and Backfill never run at the same time, so their writes cannot overlap. A run that has
+to wait stays in line.
+
+**Late runs.** GitHub does not guarantee scheduled runs, and skips many of them. Each run rewrites the last
+48 hours, so the next one fills the gap, except for the readings that are only available live (AQICN and
+OpenWeather weather).
+
+**Schedules that stop.** GitHub turns off schedules in a public repository after 60 days without activity.
+To turn one back on, open **Actions**, choose the workflow, and enable it.
 
 ## Tests
 
 ```powershell
 pytest
 ruff check .
+ruff format --check .
 ```
 
 ## Layout
@@ -105,10 +133,10 @@ ruff check .
 | `config/config.yaml` | City, data sources, model names |
 | `src/aabohawa/` | Shared package |
 | `pipelines/` | Runnable scripts |
-| `.github/workflows/` | Scheduled runs |
+| `.github/workflows/` | Scheduled runs, and checks on every push |
 | `notebooks/` | Data analysis |
 | `tests/` | Tests, with external APIs mocked |
-| `reports/` | Data availability, feature pipeline, training, model comparison, issues log |
+| `reports/` | Data availability, feature pipeline, training, model comparison, agents, issues log |
 
 ## Data sources
 
