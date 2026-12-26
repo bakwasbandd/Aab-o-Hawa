@@ -1,0 +1,19 @@
+[theme]
+base = "light"
+primaryColor = "#00756F"
+backgroundColor = "#F3F8F8"
+secondaryBackgroundColor = "#E3EDEE"
+textColor = "#10394C"
+linkColor = "#00625D"
+borderColor = "#C5D6D9"
+baseRadius = "small"
+font = "Hanken Grotesk:https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap"
+headingFont = "Literata:https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,600&display=swap"
+
+[client]
+# Visitors see a short message. Details of an error go to the log.
+showErrorDetails = false
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

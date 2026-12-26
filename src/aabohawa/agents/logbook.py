@@ -16,6 +16,7 @@ class Logbook:
     decisions: list[dict] = field(default_factory=list)
     calls: list[dict] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
+    seconds: dict[str, float] = field(default_factory=dict)  # how long each agent took
 
     def decide(self, agent: str, decision: str, inputs: str, reason: str) -> None:
         log.info("%s: %s (%s)", agent, decision, reason)

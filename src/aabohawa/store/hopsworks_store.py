@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import time
 from dataclasses import asdict
+from functools import cache
 from itertools import batched
 
 import pandas as pd
@@ -103,33 +104,43 @@ def from_table(table: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_index()
 
 
-def read_table(query) -> pd.DataFrame:
+def read_table(
+    query, attempts: int = READ_ATTEMPTS, wait_seconds: int = READ_WAIT_SECONDS
+) -> pd.DataFrame:
     """Read a query, and try again when the server is slow.
 
     The client allows the server only 5 seconds to answer the first request of every read, and
     does not repeat it. Reading changes nothing, so it is safe to try again.
     """
-    for attempt in range(1, READ_ATTEMPTS + 1):
+    for attempt in range(1, attempts + 1):
         try:
             return query.read()
         except FeatureStoreException:
-            if attempt == READ_ATTEMPTS:
+            if attempt == attempts:
                 raise
-            log.warning("A read failed (attempt %d of %d). Trying again", attempt, READ_ATTEMPTS)
-            time.sleep(READ_WAIT_SECONDS)
+            log.warning("A read failed (attempt %d of %d). Trying again", attempt, attempts)
+            time.sleep(wait_seconds)
+
+
+@cache
+def _certificate_folder() -> str:
+    """A folder for this program only, removed when it ends.
+
+    The client keeps certificates in one shared folder by default, so two programs on the
+    same computer would delete each other's.
+    """
+    folder = tempfile.mkdtemp(prefix="hopsworks-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    return folder
 
 
 def connect():
     """Sign in and return the Hopsworks project."""
-    # The client keeps certificates in one shared folder by default, so two programs on the
-    # same computer would delete each other's. Give each its own, removed when it ends.
-    folder = tempfile.mkdtemp(prefix="hopsworks-")
-    atexit.register(shutil.rmtree, folder, ignore_errors=True)
     return hopsworks.login(
         host=load_config()["hopsworks"]["host"],
         project=require_secret("HOPSWORKS_PROJECT"),
         api_key_value=require_secret("HOPSWORKS_API_KEY"),
-        cert_folder=folder,
+        cert_folder=_certificate_folder(),
     )
 
 
@@ -169,6 +180,22 @@ class FeatureStore:
         if group.id is None:  # not created yet
             return pd.DataFrame()
         return read_table(group.filter(group[column] >= int(start.timestamp())))
+
+    def read_columns(
+        self,
+        name: str,
+        columns: list[str] | None = None,
+        since: pd.Timestamp | None = None,
+        **retries: int,
+    ) -> pd.DataFrame:
+        """Read any group: all of it, or only some columns, or only rows from a time on."""
+        group = self._group(name)
+        if group.id is None:  # not created yet
+            return pd.DataFrame()
+        query = group.select(columns) if columns else group.select_all()
+        if since is not None:
+            query = query.filter(group.get_feature("event_time") >= since.to_pydatetime())
+        return read_table(query, **retries)
 
     def _hours_in(self, name: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
         """Return which hours an hourly group has between two times."""

@@ -6,6 +6,7 @@ The nodes share one state. What the next run needs is saved as a row in the Fore
 """
 
 import json
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, TypedDict
@@ -61,17 +62,19 @@ class Services:
 
 
 def guarded(name: str, fallback: str):
-    """Let a node fail without stopping the run. The failure is logged."""
+    """Let a node fail without stopping the run. Log the failure, and how long the node took."""
 
     def wrap(node):
         def run(state: AgentState, runtime: Runtime[Services]) -> dict:
+            logbook, started = runtime.context.logbook, time.monotonic()
             try:
                 return node(state, runtime.context)
             except Exception as exc:
-                logbook = runtime.context.logbook
                 logbook.fail(name, type(exc).__name__, str(exc), fallback)
                 logbook.decide(name, "stopped by an error", "", f"{type(exc).__name__}: {exc}")
                 return {}
+            finally:
+                logbook.seconds[name] = round(time.monotonic() - started, 2)
 
         return run
 
@@ -191,6 +194,7 @@ def saved_state(state: AgentState, logbook: Logbook) -> dict:
         "last_report": state["last_report"],
         "drift": state["drift"],
         "errors": [failure.component for failure in logbook.failures],
+        "seconds": logbook.seconds,
     }
 
 

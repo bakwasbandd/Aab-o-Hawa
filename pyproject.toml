@@ -13,9 +13,11 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["dashboard"]
 
 [tool.ruff]
 line-length = 100
+src = ["src", "dashboard"]
 target-version = "py312"
 
 [tool.ruff.lint]
