@@ -140,6 +140,20 @@ def test_the_same_alert_is_not_sent_again_but_a_worse_one_is():
     assert [alert["severity"] for alert in new] == ["warning"]
 
 
+def test_an_alert_whose_window_splits_in_two_stays_one_alert():
+    first = find_hazards(forecast_table(aqi=(5, 20, 120.0)))
+    active, _, _ = update_alerts(first, [], NOW)
+    table = forecast_table(aqi=(5, 20, 120.0))
+    table.iloc[10:14, table.columns.get_loc("aqi")] = 95.0
+    split = find_hazards(table)
+    assert len(split) == 2
+
+    active, new, withdrawn = update_alerts(split, active, NOW)
+    assert (new, withdrawn) == ([], [])
+    assert [alert["id"] for alert in active] == [first[0]["id"]]
+    assert active[0]["window_end"] == split[1]["window_end"]
+
+
 def test_alert_that_leaves_the_forecast_is_withdrawn():
     active, _, _ = update_alerts(find_hazards(forecast_table(aqi=(5, 20, 120.0))), [], NOW)
     active, new, withdrawn = update_alerts([], active, NOW)

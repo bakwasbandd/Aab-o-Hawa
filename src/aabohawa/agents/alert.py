@@ -175,7 +175,7 @@ def update_alerts(
     it has become more serious. Anything else is the same alert, and is not sent again.
     """
     gap = pd.Timedelta(hours=load_config()["alerts"]["merge_gap_hours"])
-    current, new, matched = [], [], set()
+    current, new, matched, kept = [], [], set(), {}
     for alert in found:
         same = [
             old
@@ -187,8 +187,13 @@ def update_alerts(
         matched.update(old["id"] for old in same)
         known = max(same, key=lambda old: SEVERITIES.index(old["severity"]), default=None)
         if known and SEVERITIES.index(alert["severity"]) <= SEVERITIES.index(known["severity"]):
-            # Keep the text that was sent, and follow the window as it moves.
-            current.append({**known, "window_end": alert["window_end"]})
+            # Keep the text that was sent, and follow the window as it moves. The window can
+            # also split in two, when the forecast drops below the limit for a few hours. That is
+            # still one alert.
+            if known["id"] not in kept:
+                kept[known["id"]] = dict(known)
+                current.append(kept[known["id"]])
+            kept[known["id"]]["window_end"] = alert["window_end"]
         else:
             current.append(alert)
             new.append(alert)
