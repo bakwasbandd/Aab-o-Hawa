@@ -1,10 +1,12 @@
 # Aab-o-Hawa
 
+**Live dashboard: [aabohawa.streamlit.app](https://aabohawa.streamlit.app/)**
+
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
 Status: the data pipelines, the data analysis, the models, the agents, the scheduled workflows and the
-dashboard are done. The dashboard is not online yet.
+dashboard are done. The final report is not written yet.
 
 ## Setup
 
@@ -99,7 +101,7 @@ It opens at http://localhost:8501 and only needs the two Hopsworks values in `.e
 
 ### Put the dashboard online
 
-On [Streamlit Community Cloud](https://share.streamlit.io/), which is free:
+It runs on [Streamlit Community Cloud](https://share.streamlit.io/), which is free. To deploy your own copy:
 
 1. Sign in with GitHub, choose **Create app**, and select this repository and the branch `main`.
 2. Set the main file to `dashboard/app.py`, and choose a name for the address.
@@ -112,7 +114,8 @@ On [Streamlit Community Cloud](https://share.streamlit.io/), which is free:
 
 4. Deploy. The first start takes a few minutes.
 
-Do not add the other keys. The dashboard does not use them.
+Do not add the other keys. The dashboard does not use them. Every push to `main` updates the live
+dashboard.
 
 ## Automation
 
