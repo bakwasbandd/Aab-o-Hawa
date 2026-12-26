@@ -1,0 +1,35 @@
+name: Drift test
+
+# Proves that the team alert and the training request work, without waiting for real drift.
+# It starts a real training run, which only replaces a model if the new one is better.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  actions:
+    name: Send a test alert and request training
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Try the drift actions
+        run: python pipelines/try_drift_actions.py
+        env:
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}

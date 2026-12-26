@@ -36,7 +36,7 @@ Fixed rules in `config/config.yaml` decide whether there is a hazard. The LLM on
 
 Two starting values were changed, based on two years of data for Karachi:
 
-- **Rain:** a chance of 70% found 5 of 72 rainy days in the validation period, with no false alarm. 50%
+- **Rain:** a chance of 70% found 5 of about 70 rainy days in the validation period, with no false alarm. 50%
   found 21, with 2 false alarms.
 - **Humidity:** 80% humidity together with 32 °C never happened. The heat index measures the same danger, and
   reached 39.4 °C on 112 days.
@@ -45,24 +45,11 @@ An alert is new when no active alert has the same hazard at an overlapping time,
 serious. The same alert is not sent again. Each alert has one message for the general public, for sensitive
 groups, and for outdoor workers.
 
-### How well the rules would have worked
+### How well the rules work
 
-Days in the validation period (27 June to 24 December 2026), comparing forecasts with observed values:
-
-| Rule | Found | Missed | False alarms |
-|---|---|---|---|
-| AQI above 100 | 52 | 8 | 14 |
-| AQI above 150 | 1 | 8 | 0 |
-| Heat index 39.4 °C or more | 8 | 13 | 7 |
-| Heat index 41 °C or more | 2 | 8 | 2 |
-| Humidity 15% or less | 0 | 6 | 0 |
-| UV index 6 or more | 84 | 23 | 9 |
-| UV index 8 or more | 3 | 22 | 2 |
-| Rain chance 50% or more | 21 | 51 | 2 |
-
-Advisories for AQI and UV work well. **Warnings are often missed.** The models are trained to be right on
-average, so they predict extreme values too low. Temperatures of 38 °C or more did not occur in this period,
-and wind never reached 40 km/h in the two years.
+[Agent performance](agent_performance.md) counts the days that were found, missed and false alarms, for every rule.
+In short: advisories for AQI and UV work well, and **warnings are often missed**. The models are trained to be right on
+average, so they predict extreme values too low.
 
 ## Weather Report Agent
 
@@ -92,7 +79,7 @@ the day. Now every time in the facts has its day.
 PSI and a KS test. Time features are left out.
 
 The usual threshold of 0.25 does not work here. A single week of weather is never like a whole season: in the
-validation period 13 of 17 inputs were above 0.25 in a typical week. So each input has its own limit: the
+validation period 12 of 17 inputs were above 0.25 on a typical day. So each input has its own limit: the
 99th percentile of the PSI of ordinary weeks in the training data, and at least 0.25. With these limits, 28%
 of validation days had at least one drifting input, and 6% had three or more. Only three or more ask for
 training.

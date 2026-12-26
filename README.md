@@ -1,12 +1,31 @@
 # Aab-o-Hawa
 
-**Live dashboard: [aabohawa.streamlit.app](https://aabohawa.streamlit.app/)**
+**Live dashboard: [aabohawa.streamlit.app](https://aabohawa.streamlit.app/)** | **[Project report](reports/report.md)**
 
 Aab-o-Hawa (آب و ہوا, "water and air") forecasts six weather and air-quality metrics for
 Karachi over the next 24 hours: AQI, temperature, precipitation, humidity, UV index and wind.
 
-Status: the data pipelines, the data analysis, the models, the agents, the scheduled workflows and the
-dashboard are done. The final report is not written yet.
+![The dashboard: a dial with the next 24 hours of all six metrics](reports/images/dashboard.jpg)
+
+- **Data:** two years of hourly weather and air quality, fused from Open-Meteo, OpenWeather and AQICN, in the Hopsworks
+  Feature Store.
+- **Models:** SARIMAX, Ridge, Random Forest and an LSTM. The best one for each metric is used, and all of them beat "the same
+  as yesterday" on six months of unseen data.
+- **Agents:** four LangGraph agents forecast, write alerts for three audiences, write a news-style report, and watch for
+  drift. Fixed rules decide about hazards. The LLM only writes the texts.
+- **Automation:** GitHub Actions collects data and runs the agents hourly, and trains the models daily.
+
+```mermaid
+flowchart LR
+  S[Weather and air-quality APIs] --> F[Feature pipeline]
+  F --> H[(Hopsworks: features and logs)]
+  H --> T[Training] --> R[(Model Registry)]
+  R --> A[LangGraph agents]
+  H --> A
+  A --> H
+  A -->|drift| T
+  H --> D[Dashboard]
+```
 
 ## Setup
 
@@ -90,6 +109,12 @@ This makes the forecasts, alerts and weather report, and checks for drift. Run t
 so that the newest hours are there. The first command stores and sends nothing. The last one uses fixed
 templates instead of the LLM. See [reports/agents.md](reports/agents.md).
 
+To measure alert quality, drift detection and LLM failures from the stored logs:
+
+```powershell
+python pipelines/measure_agents.py --output reports/agent_performance.md
+```
+
 ## Open the dashboard
 
 ```powershell
@@ -125,6 +150,7 @@ dashboard.
 | `training.yml` | Every day at 02:41 UTC, by hand, or when the Drift Agent asks | Trains, compares and registers the models |
 | `backfill.yml` | By hand | Loads past dates |
 | `ci.yml` | On every push and pull request | Lint and tests. Needs no secrets |
+| `drift-test.yml` | By hand | Sends a test alert to the team and starts a training run, to prove that both work |
 
 They need these repository secrets, under **Settings > Secrets and variables > Actions**:
 
@@ -133,7 +159,7 @@ They need these repository secrets, under **Settings > Secrets and variables > A
 | `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT` | Hourly, Training, Backfill |
 | `OPENWEATHER_API_KEY`, `AQICN_TOKEN` | Hourly |
 | `GROQ_API_KEY` | Hourly. Without it, alerts and reports use fixed templates |
-| `NOTIFY_WEBHOOK_URL` (optional) | Hourly. Discord or Slack webhook for drift messages |
+| `NOTIFY_WEBHOOK_URL` (optional) | Hourly, Drift test. Discord or Slack webhook for drift messages |
 
 GitHub provides the token that starts the training workflow. No secret is needed for it.
 
@@ -143,6 +169,24 @@ to wait stays in line.
 **Late runs.** GitHub does not guarantee scheduled runs, and skips many of them. Each run rewrites the last
 48 hours, so the next one fills the gap, except for the readings that are only available live (AQICN and
 OpenWeather weather).
+
+**Starting it every hour.** An outside timer such as [cron-job.org](https://cron-job.org/) can start the hourly run
+through the GitHub API:
+
+1. On GitHub, open **Settings > Developer settings > Personal access tokens > Fine-grained tokens**. Create a token for
+   only this repository, with the repository permission **Actions: Read and write** and nothing else.
+2. In the timer, create a job that runs every hour, at minute 5, with:
+
+   | Setting | Value |
+   |---|---|
+   | Address | `https://api.github.com/repos/bakwasbandd/Aab-o-Hawa/actions/workflows/hourly.yml/dispatches` |
+   | Method | `POST` |
+   | Header `Authorization` | `Bearer <the token>` |
+   | Header `Accept` | `application/vnd.github+json` |
+   | Body | `{"ref": "main"}` |
+
+The token is a secret. Never put it in the repository, and renew it before it expires. Extra runs from GitHub's own
+schedule do no harm, because rows are updated and not repeated.
 
 **Schedules that stop.** GitHub turns off schedules in a public repository after 60 days without activity.
 To turn one back on, open **Actions**, choose the workflow, and enable it.
@@ -166,7 +210,7 @@ ruff format --check .
 | `.github/workflows/` | Scheduled runs, and checks on every push |
 | `notebooks/` | Data analysis |
 | `tests/` | Tests, with external APIs mocked |
-| `reports/` | Data availability, feature pipeline, training, model comparison, agents, dashboard, issues log |
+| `reports/` | The [project report](reports/report.md), and a page for each part |
 
 ## Data sources
 
